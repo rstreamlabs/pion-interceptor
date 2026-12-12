@@ -27,10 +27,6 @@ func (s *SenderInterceptorFactory) NewInterceptor(_ string) (interceptor.Interce
 		packetChan: make(chan packet),
 		close:      make(chan struct{}),
 		interval:   100 * time.Millisecond,
-		now:        time.Now,
-		newTicker: func(d time.Duration) Ticker {
-			return &timeTicker{time.NewTicker(d)}
-		},
 	}
 
 	for _, opt := range s.opts {
@@ -40,7 +36,7 @@ func (s *SenderInterceptorFactory) NewInterceptor(_ string) (interceptor.Interce
 		}
 	}
 
-	senderInterceptor.startTime = senderInterceptor.now()
+	senderInterceptor.startTime = senderInterceptor.configureClock().now()
 
 	if senderInterceptor.loggerFactory == nil {
 		senderInterceptor.loggerFactory = logging.NewDefaultLoggerFactory()
@@ -71,11 +67,30 @@ type SenderInterceptor struct {
 
 	interval  time.Duration
 	startTime time.Time
-	now       func() time.Time
-	newTicker TickerFactory
+	clock     *senderClock
 
 	recorder   *Recorder
 	packetChan chan packet
+}
+
+// Keep function values behind a pointer so SenderInterceptor remains comparable.
+type senderClock struct {
+	now       func() time.Time
+	newTicker TickerFactory
+}
+
+// configureClock is only called during construction, before streams are bound.
+func (s *SenderInterceptor) configureClock() *senderClock {
+	if s.clock == nil {
+		s.clock = &senderClock{
+			now: time.Now,
+			newTicker: func(d time.Duration) Ticker {
+				return &timeTicker{time.NewTicker(d)}
+			},
+		}
+	}
+
+	return s.clock
 }
 
 // An Option is a function that can be used to configure a SenderInterceptor.
@@ -103,7 +118,7 @@ func WithLoggerFactory(loggerFactory logging.LoggerFactory) Option {
 // SendNow sets an alternative for the time.Now function.
 func SendNow(f func() time.Time) Option {
 	return func(s *SenderInterceptor) error {
-		s.now = f
+		s.configureClock().now = f
 
 		return nil
 	}
@@ -112,7 +127,7 @@ func SendNow(f func() time.Time) Option {
 // SendTicker sets an alternative for the time.NewTicker function.
 func SendTicker(f TickerFactory) Option {
 	return func(s *SenderInterceptor) error {
-		s.newTicker = f
+		s.configureClock().newTicker = f
 
 		return nil
 	}
@@ -188,7 +203,7 @@ func (s *SenderInterceptor) BindRemoteStream(
 				p := packet{
 					hdr:            header,
 					sequenceNumber: tccExt.TransportSequence,
-					arrivalTime:    s.now().Sub(s.startTime).Microseconds(),
+					arrivalTime:    s.clock.now().Sub(s.startTime).Microseconds(),
 					ssrc:           info.SSRC,
 				}
 				select {
@@ -235,7 +250,7 @@ func (s *SenderInterceptor) loop(writer interceptor.RTCPWriter) {
 		s.recorder.Record(p.ssrc, p.sequenceNumber, p.arrivalTime)
 	}
 
-	ticker := s.newTicker(s.interval)
+	ticker := s.clock.newTicker(s.interval)
 	for {
 		select {
 		case <-s.close:
