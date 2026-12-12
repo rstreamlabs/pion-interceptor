@@ -224,6 +224,17 @@ func (f *FeedbackAdapter) OnTransportCCFeedback(
 	}
 
 	// Commit history changes only after the complete feedback is valid.
+	f.applyAcknowledgments(result)
+	if feedback.PacketStatusCount > 0 {
+		f.referenceTime = referenceTime
+		f.referenceTimeInitialized = true
+	}
+
+	return result, nil
+}
+
+// applyAcknowledgments updates history while the caller holds f.lock.
+func (f *FeedbackAdapter) applyAcknowledgments(result []Acknowledgment) {
 	for _, ack := range result {
 		key := feedbackHistoryKey{ssrc: ack.SSRC, sequenceNumber: ack.SequenceNumber}
 		if !ack.Arrival.IsZero() {
@@ -232,12 +243,6 @@ func (f *FeedbackAdapter) OnTransportCCFeedback(
 			f.history.markLost(key)
 		}
 	}
-	if feedback.PacketStatusCount > 0 {
-		f.referenceTime = referenceTime
-		f.referenceTimeInitialized = true
-	}
-
-	return result, nil
 }
 
 // OnRFC8888Feedback converts incoming Congestion Control Feedback RTCP packet

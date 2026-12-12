@@ -21,13 +21,14 @@ func TestFeedbackPackagesShareOptionsAndTypes(t *testing.T) {
 
 	factory, err := ccfb.NewSenderInterceptor(options...)
 	require.NoError(t, err)
-	var legacy *rfc8888.SenderInterceptorFactory = factory
-	sender, err := legacy.NewInterceptor("")
+	require.IsType(t, &rfc8888.SenderInterceptorFactory{}, factory)
+	sender, err := factory.NewInterceptor("")
 	require.NoError(t, err)
 	require.IsType(t, &ccfb.SenderInterceptor{}, sender)
 	require.NoError(t, sender.Close())
 
-	var recorder *rfc8888.Recorder = ccfb.NewRecorder()
+	recorder := ccfb.NewRecorder()
+	require.IsType(t, &rfc8888.Recorder{}, recorder)
 	now := time.Unix(1, 0)
 	recorder.AddPacket(now, 123, 1, 0)
 	require.NotNil(t, recorder.BuildReport(now, 1200))
